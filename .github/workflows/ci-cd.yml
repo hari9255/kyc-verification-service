@@ -12,6 +12,10 @@ permissions:
 
 env:
   AWS_REGION: us-east-1
+  # AWS steps run only when the repo variable AWS_ROLE_ARN is set (IAM role trusted through GitHub OIDC).
+  # In this lab account IAM denies creating the GitHub OIDC provider, so the variable is unset and the
+  # same deploy scripts are run from CloudShell instead. No access keys are ever stored in GitHub.
+  AWS_ENABLED: ${{ vars.AWS_ROLE_ARN != '' }}
   ECR_REPOSITORY: kyc-verification-service
   EKS_CLUSTER: ask-private-eks-v3
 
@@ -47,17 +51,17 @@ jobs:
       - name: Build image (tag = commit SHA)
         run: docker build --build-arg APP_VERSION=${GITHUB_SHA::7} -t kyc:${GITHUB_SHA} .
       - name: Sign in to AWS with OIDC (no stored keys)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && env.AWS_ENABLED == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - name: Log in to Amazon ECR
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && env.AWS_ENABLED == 'true'
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
       - name: Push image to ECR
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && env.AWS_ENABLED == 'true'
         id: meta
         run: |
           IMAGE=${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${GITHUB_SHA}
@@ -78,14 +82,20 @@ jobs:
       IMAGE: ${{ needs.build.outputs.image }}
     steps:
       - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
+      - if: env.AWS_ENABLED != 'true'
+        run: echo "::notice::AWS_ROLE_ARN not set - deploy $NAMESPACE from CloudShell with ops/deploy.sh (image tag ${GITHUB_SHA})"
+      - if: env.AWS_ENABLED == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - run: aws eks update-kubeconfig --name $EKS_CLUSTER
+      - if: env.AWS_ENABLED == 'true'
+        run: aws eks update-kubeconfig --name $EKS_CLUSTER
       - name: Deploy and wait for rollout
+        if: env.AWS_ENABLED == 'true'
         run: ./ops/deploy.sh
       - name: Smoke test /health and /verify through the Service
+        if: env.AWS_ENABLED == 'true'
         run: ./ops/smoke-test.sh
 
   deploy-production:
@@ -100,12 +110,18 @@ jobs:
       IMAGE: ${{ needs.build.outputs.image }}
     steps:
       - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
+      - if: env.AWS_ENABLED != 'true'
+        run: echo "::notice::AWS_ROLE_ARN not set - deploy $NAMESPACE from CloudShell with ops/deploy.sh (image tag ${GITHUB_SHA})"
+      - if: env.AWS_ENABLED == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - run: aws eks update-kubeconfig --name $EKS_CLUSTER
+      - if: env.AWS_ENABLED == 'true'
+        run: aws eks update-kubeconfig --name $EKS_CLUSTER
       - name: Deploy the same SHA image and wait for rollout
+        if: env.AWS_ENABLED == 'true'
         run: ./ops/deploy.sh
       - name: Smoke test
+        if: env.AWS_ENABLED == 'true'
         run: ./ops/smoke-test.sh

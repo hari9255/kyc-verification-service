@@ -1,0 +1,4 @@
+fields @timestamp, correlation_id, kubernetes.namespace_name as ns, kubernetes.pod_name as pod, path, status, latency_ms, error, version
+| filter service = "kyc-verification" and (level = "ERROR" or status >= 500)
+| sort @timestamp desc
+| limit 50
