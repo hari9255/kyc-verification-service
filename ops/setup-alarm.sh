@@ -26,7 +26,7 @@ ACTIONS=()
 
 cat > /tmp/kyc-alarm-metrics.json <<EOF
 [
-  {"Id": "errors",   "MetricStat": {"Metric": {"Namespace": "$NS_METRICS", "MetricName": "Verify5xx",      "Dimensions": [{"Name": "Env", "Value": "$NAMESPACE"}]}, "Period": 60, "Stat": "Sum"}, "ReturnData": false},
+  {"Id": "errors",   "MetricStat": {"Metric": {"Namespace": "$NS_METRICS", "MetricName": "Verify5xx"}, "Period": 60, "Stat": "Sum"}, "ReturnData": false},
   {"Id": "requests", "MetricStat": {"Metric": {"Namespace": "$NS_METRICS", "MetricName": "VerifyRequests"}, "Period": 60, "Stat": "Sum"}, "ReturnData": false},
   {"Id": "error_rate", "Expression": "IF(requests >= 20, 100 * errors / requests, 0)", "Label": "/verify 5xx error rate (%)", "ReturnData": true}
 ]
