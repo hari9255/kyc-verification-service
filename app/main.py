@@ -10,6 +10,7 @@ Logs are one JSON line per event, with a correlation ID per request.
 import json
 import logging
 import os
+import random
 import re
 import sys
 import time
@@ -103,6 +104,13 @@ def _parse(value):
         return None
 
 
+def _sanctions_screening():
+    """v2 feature: screen the applicant against a sanctions cache before scoring."""
+    time.sleep(random.uniform(0.6, 1.8))      # cache lookup is slow
+    if random.random() < 0.4:                 # and times out under load
+        raise TimeoutError("sanctions cache timeout")
+
+
 @app.middleware("http")
 async def correlation_and_access_log(request: Request, call_next):
     cid = request.headers.get("x-correlation-id") or str(uuid.uuid4())
@@ -135,6 +143,8 @@ def verify(body: VerifyRequest, request: Request, x_api_key: str = Header(defaul
     if API_KEY and x_api_key != API_KEY:
         raise HTTPException(status_code=401, detail="invalid api key")
     cid = request.state.correlation_id
+    if APP_ENV not in ("local", "test"):
+        _sanctions_screening()  # v2: new screening step, only active in deployed environments
     fields = extract_fields(body.document_type, body.document_text)
     confidence, failed = score(fields)
     # The service never rejects a customer: low confidence goes to a human reviewer.
