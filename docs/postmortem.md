@@ -22,14 +22,27 @@ We rolled back to the previous revision with `kubectl rollout undo`. Production 
 | | |
 |---|---|
 | Environment | staging only |
-| Duration | ~TIMELINE_DURATION from v2 rollout to recovery |
-| Requests affected | ERRORS_COUNT of REQUESTS_COUNT `/verify` calls returned 500 during the test window |
+| Duration | about 11 minutes from v2 rollout (19:36) to recovery (19:47); the alarm cleared at 19:50 |
+| Requests affected | 79 of 188 `/verify` calls on v2 (42%) returned 500; p95 latency 1745 ms (v1: 0 errors, p50 1.4 ms) |
 | Customer impact | none (synthetic data, staging) |
 | Data impact | none. Failed requests returned 500; no wrong verification decision was returned |
 
 ## Timeline (UTC)
 
-TIMELINE_TABLE
+| UTC (2026-12-02) | Event |
+|---|---|
+| 19:35 | Metric filters and the error-rate alarm created for staging (alarm OK) |
+| 19:35:32 | v2 (image tag v2) deployed to staging with ops/deploy.sh |
+| 19:36:30 | Rollout reported successful: readiness/liveness probes on /health pass |
+| 19:36:53 | Post-deploy smoke test: 6 of 20 /verify calls return HTTP 500, exit code 1 (release gate fails) |
+| 19:40:46 | Synthetic traffic starts (ops/traffic.sh, ~34 requests/min) |
+| 19:41 | First minute with /verify 5xx rate above 1% (about 40%) |
+| 19:44:04 | Alarm kyc-staging-verify-error-rate: OK -> ALARM |
+| 19:44-19:45 | Triage in Logs Insights: unhandled TimeoutError only on version v2; v2 p95 1745 ms vs v1 p50 1.4 ms |
+| 19:46:05 | kubectl rollout undo started |
+| 19:47:03 | Rollback complete: revision 3 = image d1d0aa8 |
+| 19:47:30 | Smoke test 20/20 passed; 240 follow-up requests, 0 errors |
+| 19:50:04 | Alarm: ALARM -> OK (incident closed) |
 
 ## Detection
 
