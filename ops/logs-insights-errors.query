@@ -1,4 +1,7 @@
-fields @timestamp, correlation_id, kubernetes.namespace_name as ns, kubernetes.pod_name as pod, path, status, latency_ms, error, version
-| filter service = "kyc-verification" and (level = "ERROR" or status >= 500)
+# Container Insights stores each app JSON line under log_processed (Fluent Bit Merge_Log).
+fields @timestamp, log_processed.correlation_id as correlation_id, kubernetes.namespace_name as ns,
+       kubernetes.pod_name as pod, log_processed.version as version, log_processed.path as path,
+       log_processed.status as status, log_processed.latency_ms as latency_ms, log_processed.error as error
+| filter log_processed.service = "kyc-verification" and (log_processed.level = "ERROR" or log_processed.status >= 500)
 | sort @timestamp desc
 | limit 50
