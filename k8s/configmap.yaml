@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kyc-config
+  labels: {app: kyc-verification}
+data:
+  APP_ENV: "staging"            # the pipeline sets this to production for the production namespace
+  LOG_LEVEL: "INFO"
+  CONFIDENCE_THRESHOLD: "0.85"  # below this, results go to a human reviewer

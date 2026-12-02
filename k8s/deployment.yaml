@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kyc-verification
+  labels: {app: kyc-verification}
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5          # keeps old ReplicaSets so `kubectl rollout undo` works
+  selector:
+    matchLabels: {app: kyc-verification}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels: {app: kyc-verification}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: api
+          image: IMAGE_URI           # replaced by the pipeline with <ecr-repo>:<commit-sha>
+          ports: [{containerPort: 8000, name: http}]
+          envFrom:
+            - configMapRef: {name: kyc-config}
+          env:
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef: {name: kyc-secrets, key: API_KEY}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 192Mi}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
