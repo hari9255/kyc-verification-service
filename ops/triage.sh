@@ -32,6 +32,8 @@ echo
 echo "== latest errors with correlation ID"
 run "filter log_processed.service = 'kyc-verification' and log_processed.level = 'ERROR'
   and kubernetes.namespace_name = '${NAMESPACE}'
+  and log_processed.message = 'unhandled_error'
 | fields @timestamp, log_processed.correlation_id as correlation_id, log_processed.version as version,
-  log_processed.message as message, log_processed.error as error
-| sort @timestamp desc | limit 8"
+  log_processed.path as path, log_processed.error as error
+| sort @timestamp desc | limit 6
+| display @timestamp, correlation_id, version, path, error"
