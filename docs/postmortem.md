@@ -1,61 +1,67 @@
-# Postmortem: v2 release raised /verify errors and latency in staging
+# Postmortem: v2 release caused /verify errors and slow responses in staging
 
-**Status:** Resolved (rolled back) · **Severity:** SEV-3 (staging only, no customer impact) · **Date:** 2026-12-02
-**Format:** blameless. We look at the system and the process, not the people.
+**Status:** Resolved (rolled back) · **Severity:** SEV-3 (staging only, synthetic data, no customer impact) · **Date:** 2026-12-03
+**Format:** blameless. We look at the system and the process, not at people.
 
 ## Summary
 
-v2 of the KYC Verification Service added a sanctions-screening call before each verification. In staging this call timed out on about 40% of requests:
+Release v2 of the KYC Verification Service replaced the local watchlist check with a call to a remote
+sanctions-screening API. In staging that call was slow (0.8–2.5 s) and timed out on about 4 in 10 requests.
+The timeout was not handled, so `/verify` returned HTTP 500.
 
-- `/verify` returned HTTP 500 on those requests;
-- p50 latency rose from about 1 ms to over 1 s.
-
-Readiness and liveness probes only check `/health`, so Kubernetes marked the pods healthy and finished the rollout. Two other checks caught it:
-
-- the post-deploy smoke test failed (6 of 20 calls);
-- the `/verify` error-rate alarm went to ALARM.
-
-We rolled back to the previous revision with `kubectl rollout undo`. Production was never touched, because the pipeline's production approval was never given.
+- Kubernetes probes check only `/health`, so the rollout reported success.
+- The post-deploy smoke test failed (7 of 20 calls) and the error-rate alarm went to ALARM 4 minutes after the rollout.
+- The alarm has no notification target (the lab account cannot create SNS topics), so **nobody was paged** and v2
+  stayed in staging for about an hour until the alarm was checked by hand.
+- We rolled back with `kubectl rollout undo` in 68 seconds. Production was never touched: its approval gate was never given.
 
 ## Impact
 
 | | |
 |---|---|
 | Environment | staging only |
-| Duration | about 11 minutes from v2 rollout (19:36) to recovery (19:47); the alarm cleared at 19:50 |
-| Requests affected | 79 of 188 `/verify` calls on v2 (42%) returned 500; p95 latency 1745 ms (v1: 0 errors, p50 1.4 ms) |
-| Customer impact | none (synthetic data, staging) |
-| Data impact | none. Failed requests returned 500; no wrong verification decision was returned |
+| Duration | 18:06 (v2 live) to 19:10 (rollback complete), about 64 minutes |
+| Requests affected | 582 of 1,464 `/verify` calls on v2 returned HTTP 500 (39.8%) |
+| Latency | v2 p95 2,395 ms vs v1 p95 3.3 ms |
+| Customer / data impact | none: synthetic data, staging. Failed calls returned 500; no wrong verification decision was returned |
 
-## Timeline (UTC)
+## Timeline (UTC, 2026-12-03)
 
-| UTC (2026-12-02) | Event |
+| Time | Event |
 |---|---|
-| 19:35 | Metric filters and the error-rate alarm created for staging (alarm OK) |
-| 19:35:32 | v2 (image tag v2) deployed to staging with ops/deploy.sh |
-| 19:36:30 | Rollout reported successful: readiness/liveness probes on /health pass |
-| 19:36:53 | Post-deploy smoke test: 6 of 20 /verify calls return HTTP 500, exit code 1 (release gate fails) |
-| 19:40:46 | Synthetic traffic starts (ops/traffic.sh, ~34 requests/min) |
-| 19:41 | First minute with /verify 5xx rate above 1% (about 40%) |
-| 19:44:04 | Alarm kyc-staging-verify-error-rate: OK -> ALARM |
-| 19:44-19:45 | Triage in Logs Insights: unhandled TimeoutError only on version v2; v2 p95 1745 ms vs v1 p50 1.4 ms |
-| 19:46:05 | kubectl rollout undo started |
-| 19:47:03 | Rollback complete: revision 3 = image d1d0aa8 |
-| 19:47:30 | Smoke test 20/20 passed; 240 follow-up requests, 0 errors |
-| 19:50:04 | Alarm: ALARM -> OK (incident closed) |
+| 18:02 | v1 (image `cb6169e`) live in staging; smoke test 20/20; synthetic traffic started |
+| 18:03:07 | Alarm `kyc-staging-verify-error-rate`: INSUFFICIENT_DATA → OK |
+| 18:05:25 | v2 (image tag `v2`) deployed to staging with `ops/deploy.sh` |
+| 18:06:31 | Rollout reported "successfully rolled out" (probes on `/health` pass) |
+| 18:07:07 | Smoke test: 7 of 20 `/verify` calls HTTP 500, exit code 1 (release gate fails) |
+| 18:10:07 | Alarm OK → ALARM (error rate about 35–55% per minute) |
+| 18:10–19:01 | **No response:** the alarm has no SNS/pager target. Synthetic traffic stopped at about 18:48 when the CloudShell session timed out, so the alarm went back to OK at 18:53 although v2 was still live |
+| 19:01:53 | Traffic resumed; v2 still serving |
+| 19:05:07 | Alarm OK → ALARM again; incident picked up |
+| 19:08:30 | Triage with `ops/triage.sh` (Logs Insights): errors only on version v2, `unhandled_error` / `TimeoutError`, 37% error rate |
+| 19:09:03 | `kubectl rollout undo` started |
+| 19:10:11 | Rollback complete: image `cb6169e`; smoke test 20/20 |
+| 19:10–19:13 | 250 follow-up requests, 0 errors |
+| 19:14 | Alarm ALARM → OK (incident closed) |
 
 ## Detection
 
-- **Smoke test** (`ops/smoke-test.sh`): 20 `/verify` calls through the Service, run right after rollout. It exited 1 with 6 failures. In the pipeline this fails `deploy-staging`, so `deploy-production` can never start.
-- **Alarm** `kyc-staging-verify-error-rate`: 5xx/requests > 1% in 3 of 5 one-minute periods, with at least 20 requests per minute. It went to ALARM.
-- **Probes did not detect it:** `/health` does not call the dependency, so the rollout reported "successfully rolled out".
+- **Smoke test** (`ops/smoke-test.sh`, 20 `/verify` calls through the Service) failed 3 minutes after the deploy.
+  In the pipeline this fails `deploy-staging`, so `deploy-production` can never start.
+- **Alarm** (5xx/requests > 1% in 3 of 5 one-minute periods, at least 20 requests a minute) fired 4 minutes after the rollout.
+- **Probes did not detect it:** `/health` does not call the dependency.
+- **Gap:** the alarm was visible only in the console. A quiet "OK" at 18:53 was caused by missing traffic, not by recovery.
 
-## Triage
+## Triage evidence
 
-1. Opened the alarm. The error rate jumped right after the deployment.
-2. Logs Insights (`ops/logs-insights-errors.query`): the failures were `unhandled_error` with `error = TimeoutError`, only on pods running `version = v2`, on `path = /verify`. The correlation ID of any failing call led straight to its log lines.
-3. Latency: `log_processed.latency_ms` went from about 1 ms (v1) to 600–1800 ms (v2).
-4. `kubectl rollout history` showed revision 2 = `image v2`, which matched the start of the errors.
+```
+version  requests  errors  error_pct  p95_ms
+cb6169e  776       0       0          3.3
+v2       1464      582     39.8       2394.9
+```
+
+Every failing request has a correlation ID (for example `traffic-235`) that leads to its `unhandled_error`
+log line with `error = TimeoutError`, `version = v2`. `kubectl rollout history` showed revision 2 = `image v2`.
 
 ## Resolution
 
@@ -65,34 +71,33 @@ kubectl -n staging rollout status deploy/kyc-verification
 NAMESPACE=staging ./ops/smoke-test.sh      # 20/20 OK
 ```
 
-The alarm went back to OK after the next clean evaluation periods.
+**Why rollback, not roll forward:** v1 was known-good minutes earlier and the undo takes about a minute with no build.
+A fix needs code, review, build and a new soak while requests keep failing. v2 changed no data or schema, so going back
+has no side effects.
 
-## Root cause
+## Root cause hypothesis
 
-The new `_sanctions_screening()` step calls a slow dependency (simulated as 0.6–1.8 s with a 40% timeout):
+`screen_watchlist()` in v2 calls a remote dependency with no timeout budget and no fallback. A timeout raises an unhandled
+exception, which the service turns into HTTP 500.
 
-- it has no timeout budget;
-- it has no fallback;
-- a timeout raises an unhandled exception, which becomes HTTP 500.
+**Contributing factors**
 
-**Contributing factors:**
-
-- The unit tests skip the dependency (it is only called outside `local`/`test`), so CI stayed green.
-- The probes check only `/health`.
+- Unit tests replace `screen_watchlist()` with a stub, so CI never exercised the new dependency.
+- Probes check only `/health`.
+- The alarm has no notification, and missing traffic is treated as "not breaching", which hid the problem when traffic stopped.
 
 ## What went well
 
-- The SHA-tagged, immutable image and `revisionHistoryLimit` made rollback a single command.
-- Correlation IDs plus JSON logs made triage take minutes.
+- SHA-tagged, immutable images and `revisionHistoryLimit` made rollback one command.
+- JSON logs with correlation IDs turned triage into one query.
 - The production approval gate kept v2 out of production.
 
 ## Action items
 
-| # | Action | Owner | Due |
-|---|---|---|---|
-| 1 | Add a 300 ms timeout to sanctions screening. On timeout return `needs_human_review` (never auto-reject, never 500) | Engineering lead | before the v2 retry |
-| 2 | Add a unit test that injects a dependency timeout and checks the response is 200 + `needs_human_review` | Engineering lead | before the v2 retry |
-| 3 | Add a p95 latency alarm (`VerifyLatencyMs` > 500 ms) next to the error-rate alarm | Service owner | 1 week |
-| 4 | Connect the alarm to SNS / on-call (denied in the lab account) | Platform team | production account setup |
-| 5 | Use the GitHub OIDC role (`ops/github-oidc-role.sh`) so the pipeline deploys and runs the smoke test itself | Platform admin | production account setup |
-| 6 | Require a 15-minute staging soak with the alarm OK before anyone approves the production gate | Release manager | now |
+| # | Action | Type | Owner | Due |
+|---|---|---|---|---|
+| 1 | Add a 300 ms timeout to sanctions screening; on timeout return `needs_human_review` (never 500, never auto-reject) | Corrective | Engineering lead | before the v2 retry |
+| 2 | Add a unit test that injects a dependency timeout and expects 200 + `needs_human_review` | Corrective | Engineering lead | before the v2 retry |
+| 3 | Make the smoke test a required pipeline gate and add a canary step (1 pod, 10 minutes, alarm green) before full rollout | Preventive | Platform team | 1 week |
+| 4 | Connect the alarm to SNS/on-call and add a p95 latency alarm (> 500 ms) | Preventive | Platform team | production account setup |
+| 5 | Add a "no traffic" alarm on `VerifyRequests` so silence is not mistaken for health | Preventive | Service owner | 1 week |

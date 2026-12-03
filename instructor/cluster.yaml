@@ -1,0 +1,35 @@
+# Instructor pre-setup: the EKS cluster for the KYC capstone (about 20 minutes).
+# Run from AWS CloudShell (us-east-1):  eksctl create cluster -f instructor/cluster.yaml
+# Lab limits respected: the name must start with ask-private-eks (the lab allows CloudFormation
+# stacks and role pass-through only for eksctl-ask-private-eks-*), t3.small nodes, gp3 20 GB,
+# STANDARD support, us-east-1.
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: ask-private-eks-kyc
+  region: us-east-1
+upgradePolicy:
+  supportType: STANDARD               # lab policy may deny EXTENDED support (the default)
+vpc:
+  nat:
+    gateway: Single                   # private nodes pull images through one NAT gateway
+addons:
+  - name: vpc-cni
+  - name: coredns
+  - name: kube-proxy
+  - name: eks-pod-identity-agent
+managedNodeGroups:
+  - name: workers
+    instanceType: t3.small            # lab allows t2.micro, t3.micro, t3.small only
+    desiredCapacity: 3
+    minSize: 2
+    maxSize: 3
+    volumeSize: 20
+    volumeType: gp3
+    privateNetworking: true           # worker nodes get no public IP
+    iam:
+      attachPolicyARNs:               # eksctl defaults + CloudWatch agent for Container Insights
+        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+        - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy

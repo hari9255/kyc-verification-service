@@ -1,44 +1,63 @@
-# KYC Verification Service: release status update
+# KYC Verification Assistant: release status update
 
-**To:** Head of Digital Onboarding, Risk & Compliance lead, Platform team
-**From:** Service owner, KYC Verification
-**Date:** 2026-12-02
+**To:** Head of Operations, Meridian Bank · **Cc:** Risk & Compliance lead, Platform team
+**From:** Forward Deployed Engineer, KYC Verification · **Date:** 2026-12-03
 
-## Bottom line
+## Bottom line up front
 
-**Recommendation: HOLD the v2 production release.** v1 (image `d1d0aa8`) is running in staging and passes every check. v2 failed in staging: about 40% of `/verify` calls returned errors, and latency rose from ~1 ms to over 1 s. We rolled it back in staging within minutes, and no customer or production traffic was affected. v2 can go ahead once the sanctions-screening timeout is fixed and it passes the staging smoke test and a 15-minute soak with the alarm green.
+**Recommendation: HOLD the production release.**
+Version 1 is running safely in staging and passed every check. Version 2 failed in staging: about 4 in 10
+verification requests returned errors and the rest were 1–2 seconds slower. We put staging back on version 1
+in about a minute. No customer and no production system was affected. We will be ready to go to production with
+version 1 once the three items marked **Not ready** below are closed (estimated one week).
 
-## What happened (plain language)
+## What was delivered
 
-- v2 added a new sanctions-screening step. In staging, that step timed out on about 4 in 10 requests.
-- The health checks still passed, so Kubernetes saw nothing wrong. Our own checks caught it:
-  - the post-deploy smoke test failed (6 of 20 calls);
-  - the error-rate alarm went to ALARM.
-- We rolled back with one command (`kubectl rollout undo`). Staging was healthy again in under 2 minutes.
-- The production approval gate in the pipeline was never approved, so v2 never reached production.
+- The service now builds, tests and packages itself automatically every time code changes.
+- It runs in our AWS staging environment on two copies, so one failure does not stop it.
+- Every request can be traced end to end, and a dashboard alarm watches the error rate.
+- Releases to production need a named person to approve them.
+- Customers are never rejected automatically: any uncertain result goes to a human reviewer.
+
+## What failed and how it was fixed
+
+Version 2 added a new sanctions-screening step. The external screening check was slow and often did not answer,
+and the service did not handle that. Our automatic checks caught it: the post-release test failed and the alarm
+went red. Because the alarm does not yet notify anyone, the problem sat in staging for about an hour before it was
+picked up. We then rolled back to version 1 in 68 seconds, confirmed that errors dropped to zero, and the alarm
+returned to green.
 
 ## Production readiness checklist
 
-| Item | Status |
-|---|---|
-| Pipeline: lint, unit tests and image build on every commit; image tagged with the commit SHA | Done |
-| Manual approval gate before production (GitHub environment `production`) | Done |
-| Pipeline authenticates to AWS with OIDC and has no stored keys | Designed (`ops/github-oidc-role.sh`). **Blocked:** the lab account cannot create the OIDC provider, so deploys run from CloudShell with the same scripts |
-| Slim, non-root image pinned by digest (1.14 GB → 140 MB) | Done |
-| Readiness/liveness probes, resource limits, ConfigMap + Secret, read-only filesystem | Done |
-| JSON logs with correlation ID; Logs Insights triage query | Done |
-| SLI/SLO defined; error-rate alarm | Done. The alarm has no SNS notification because the lab account denies SNS |
-| Post-deploy smoke test that fails the release | Done (it caught v2) |
-| Rollback tested | Done (`kubectl rollout undo`, under 2 min) |
-| v2 sanctions-screening fix | **Open** |
+| Area | Item | Status |
+|---|---|---|
+| Security | No passwords or AWS keys stored in the code or in GitHub; app key held in a Kubernetes Secret | Ready |
+| Security | Container runs as a non-root user; slim, pinned image (1.14 GB → 140 MB); image scanning on push | Ready |
+| Security | Pipeline signs in to AWS without stored keys (OIDC) | **Not ready**: blocked by lab account permissions; script ready for the admin |
+| Operations | Two copies, health checks, resource limits | Ready |
+| Operations | Searchable logs with a request ID; error query; SLO (99% of verifications succeed over 30 days) and alarm | Ready |
+| Operations | Alarm notifies the on-call engineer | **Not ready**: no notification channel yet (this incident shows why it matters) |
+| Operations | Runbook and rollback used successfully by someone who did not build the service | Ready |
+| AI / model | Confidence threshold 0.85; low confidence and watchlist hits go to human review | Ready |
+| AI / model | Accuracy measured on a labelled test set | **At risk**: only 4 synthetic samples so far |
+| AI / model | No real customer data used | Ready |
+| Cost | Small resource limits; 3 small nodes; staging can be scaled down out of hours | Ready |
+| Rollback | One-command rollback, tested today (68 seconds) | Ready |
+| Release | Post-release test blocks bad releases; production approval gate | Ready (canary step planned) |
 
-## Risks and asks
+## Top 3 risks and mitigations
 
-1. **The sanctions-screening dependency has no timeout budget or fallback.** Ask: the engineering lead adds a 300 ms timeout and routes timeouts to `needs_human_review` (never auto-reject).
-2. **No paging.** The alarm is visible in CloudWatch but has no SNS topic. Ask: the platform team creates an SNS topic or on-call integration in the production account.
-3. **Keyless CI/CD is blocked by lab permissions.** Ask: an admin runs `ops/github-oidc-role.sh` once in the production account.
-4. **Health checks did not catch the problem.** The smoke test and alarm stay mandatory gates for every release.
+| # | Risk | Mitigation | Owner |
+|---|---|---|---|
+| 1 | The screening provider is slow or down and blocks onboarding | Time limit plus "send to human review" fallback; latency alarm | Engineering lead |
+| 2 | Alarms fire but nobody is told | Notification channel and on-call rota before go-live | Platform team |
+| 3 | Releases still depend on a person running scripts | Admin creates the keyless pipeline role so the pipeline deploys by itself | Platform admin |
 
-## Next update
+## Next steps
 
-After the v2 fix passes staging: smoke test 20/20 and 15 minutes with the alarm OK.
+| Step | Owner | When |
+|---|---|---|
+| Fix the screening timeout and add a test for it | Engineering lead | this week |
+| Set up alarm notifications and a "no traffic" alarm | Platform team | this week |
+| Build a labelled test set of 200 synthetic documents and report accuracy | Data science lead | next week |
+| Re-run staging for v2 with a 15-minute soak, then ask for production approval | FDE | after the fixes |

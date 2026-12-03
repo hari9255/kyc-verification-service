@@ -12,8 +12,12 @@ the service never rejects a customer by itself.
 | `Dockerfile`, `.dockerignore` | Production image: slim, multi-stage, non-root |
 | `k8s/` | Deployment (2 replicas, probes, limits), Service, ConfigMap, Secret template |
 | `.github/workflows/ci-cd.yml` | Lint, test, build, push to ECR (OIDC), deploy staging, approval, production |
-| `ops/` | Deploy and smoke-test scripts, AWS setup, Logs Insights query, alarm |
-| `docs/` | Postmortem and stakeholder update |
+| `ops/` | deploy, smoke test, traffic, triage (Logs Insights), alarm and GitHub OIDC role scripts |
+| `docs/` | Incident notes, postmortem, stakeholder update with readiness checklist |
+| `instructor/` | Pre-setup: EKS cluster `ask-private-eks-kyc`, namespaces, ECR, faulty v2 image |
+| `samples/`, `templates/` | Synthetic KYC documents; runbook and checklist templates |
+
+Starter kit for learners: https://github.com/hari9255/kyc-verification-starter
 
 Run locally:
 
