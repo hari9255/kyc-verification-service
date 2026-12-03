@@ -16,12 +16,9 @@ run() {  # $1 = query string; prints the result as a table
     [ "$(aws logs get-query-results --query-id "$id" --query status --output text)" = "Complete" ] && break
   done
   aws logs get-query-results --query-id "$id" --output json |
-    python3 -c 'import json,sys
-rows=json.load(sys.stdin)["results"]
-if not rows: print("(no rows)"); sys.exit()
-cols=[f["field"] for f in rows[0]]
-print("  ".join(f"{c:<22}" for c in cols))
-for r in rows: print("  ".join(f"{f.get(\"value\",\"\")[:22]:<22}" for f in r))'
+    jq -r '.results | if length == 0 then "(no rows)" else
+             ((.[0] | map(.field)), (.[] | map(.value | tostring | .[0:26]))) | @tsv end' |
+    column -t -s $'\t'
 }
 
 echo "== /verify by version (last ${MINUTES} min, namespace ${NAMESPACE})"
