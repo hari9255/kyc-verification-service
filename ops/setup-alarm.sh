@@ -2,7 +2,7 @@
 # Metric filters on the Container Insights application log group (Fluent Bit puts the
 # app JSON line under log_processed) + one actionable alarm:
 #   /verify 5xx error rate > 1% in 3 of 5 one-minute periods (at least 20 requests).
-# Usage: CLUSTER=ask-private-eks-v3 NAMESPACE=staging [SNS_TOPIC_ARN=arn:...] ./ops/setup-alarm.sh
+# Usage: CLUSTER=ask-private-eks-kyc NAMESPACE=staging [SNS_TOPIC_ARN=arn:...] ./ops/setup-alarm.sh
 set -euo pipefail
 : "${CLUSTER:?}" "${NAMESPACE:=staging}"
 LG="/aws/containerinsights/${CLUSTER}/application"

@@ -20,6 +20,8 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from app.screening import screen_watchlist
+
 APP_VERSION = os.getenv("APP_VERSION", "dev")
 APP_ENV = os.getenv("APP_ENV", "local")
 CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", "0.85"))
@@ -78,7 +80,7 @@ def extract_fields(doc_type: str, text: str) -> dict:
     }
 
 
-def score(fields: dict) -> tuple[float, list[str]]:
+def score(fields: dict, watchlist_hit: bool = False) -> tuple[float, list[str]]:
     """Weighted checks. Returns confidence (0-1) and the list of failed checks."""
     checks, failed, today = [], [], date.today()
 
@@ -93,6 +95,9 @@ def score(fields: dict) -> tuple[float, list[str]]:
     check("document_number_valid", 0.3, bool(fields["document_number"]))
     check("adult", 0.2, bool(dob) and (today - dob).days >= 18 * 365)
     check("not_expired", 0.3, bool(expiry) and expiry > today)
+    if watchlist_hit:
+        failed.append("watchlist_hit")
+        return 0.0, failed
     return round(sum(checks), 2), failed
 
 
@@ -136,7 +141,8 @@ def verify(body: VerifyRequest, request: Request, x_api_key: str = Header(defaul
         raise HTTPException(status_code=401, detail="invalid api key")
     cid = request.state.correlation_id
     fields = extract_fields(body.document_type, body.document_text)
-    confidence, failed = score(fields)
+    screening = screen_watchlist(fields["name"])
+    confidence, failed = score(fields, screening["hit"])
     # The service never rejects a customer: low confidence goes to a human reviewer.
     decision = "verified" if confidence >= CONFIDENCE_THRESHOLD else "needs_human_review"
     log.info("verification", extra={"fields": {
@@ -149,6 +155,7 @@ def verify(body: VerifyRequest, request: Request, x_api_key: str = Header(defaul
         "confidence": confidence,
         "decision": decision,
         "failed_checks": failed,
-        "summary": f"{len(failed)} of 4 checks failed; decision: {decision}",
+        "screening_source": screening["source"],
+        "summary": f"{len(failed)} check(s) failed; decision: {decision}",
         "version": APP_VERSION,
     }

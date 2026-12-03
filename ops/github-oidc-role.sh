@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # One-time AWS setup for keyless GitHub Actions (run by an admin; the lab user is denied
-# iam:CreateOpenIDConnectProvider and iam:PutRolePolicy in account 510661640081).
+# iam:CreateOpenIDConnectProvider and iam:PutRolePolicy in the Simplilearn lab account).
 # Creates: GitHub OIDC provider, role kyc-github-actions (trusted only by this repo's main
 # branch and its staging/production environments), least-privilege ECR + EKS permissions,
 # and an EKS access entry limited to the staging and production namespaces.
 set -euo pipefail
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-REGION=us-east-1; REPO=hari9255/kyc-verification-service; CLUSTER=ask-private-eks-v3; ROLE=kyc-github-actions
+REGION=us-east-1; REPO=hari9255/kyc-verification-service; CLUSTER=ask-private-eks-kyc; ROLE=kyc-github-actions
 
 aws iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com --client-id-list sts.amazonaws.com
 

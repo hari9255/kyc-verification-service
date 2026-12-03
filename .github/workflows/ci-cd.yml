@@ -17,7 +17,7 @@ env:
   # same deploy scripts are run from CloudShell instead. No access keys are ever stored in GitHub.
   AWS_ENABLED: ${{ vars.AWS_ROLE_ARN != '' }}
   ECR_REPOSITORY: kyc-verification-service
-  EKS_CLUSTER: ask-private-eks-v3
+  EKS_CLUSTER: ask-private-eks-kyc
 
 jobs:
   lint:

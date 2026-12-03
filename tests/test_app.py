@@ -1,11 +1,19 @@
+import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+import app.main as main
 
-client = TestClient(app)
+client = TestClient(main.app)
 
 GOOD_DOC = ("Name: Asha Rao\nDate of birth: 1990-04-12\n"
             "Passport number: K1234567\nExpiry: 2031-08-30")
+
+
+@pytest.fixture(autouse=True)
+def offline_screening(monkeypatch):
+    """Unit tests stay fast and offline: the watchlist screening call is replaced by a stub."""
+    monkeypatch.setattr(main, "screen_watchlist",
+                        lambda name: {"hit": name == "Blocked Person", "source": "stub"})
 
 
 def test_health():
@@ -39,3 +47,10 @@ def test_correlation_id_is_propagated():
 def test_bad_input_is_rejected():
     r = client.post("/verify", json={"document_type": "selfie", "document_text": "x"})
     assert r.status_code == 422
+
+
+def test_watchlist_hit_goes_to_human_review():
+    doc = GOOD_DOC.replace("Asha Rao", "Blocked Person")
+    r = client.post("/verify", json={"document_type": "passport", "document_text": doc})
+    assert r.json()["confidence"] == 0.0
+    assert "watchlist_hit" in r.json()["failed_checks"]
