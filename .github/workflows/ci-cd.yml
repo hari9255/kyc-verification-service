@@ -23,8 +23,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: {python-version: "3.12"}
       - run: pip install ruff==0.8.4
       - run: ruff check .
@@ -32,8 +32,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: {python-version: "3.12", cache: pip}
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
@@ -47,12 +47,12 @@ jobs:
     outputs:
       image: ${{ steps.meta.outputs.image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build image (tag = commit SHA)
         run: docker build --build-arg APP_VERSION=${GITHUB_SHA::7} -t kyc:${GITHUB_SHA} .
       - name: Sign in to AWS with OIDC (no stored keys)
         if: github.event_name == 'push' && env.AWS_ENABLED == 'true'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -81,11 +81,11 @@ jobs:
       NAMESPACE: staging
       IMAGE: ${{ needs.build.outputs.image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - if: env.AWS_ENABLED != 'true'
         run: echo "::notice::AWS_ROLE_ARN not set - deploy $NAMESPACE from CloudShell with ops/deploy.sh (image tag ${GITHUB_SHA})"
       - if: env.AWS_ENABLED == 'true'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -109,11 +109,11 @@ jobs:
       NAMESPACE: production
       IMAGE: ${{ needs.build.outputs.image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - if: env.AWS_ENABLED != 'true'
         run: echo "::notice::AWS_ROLE_ARN not set - deploy $NAMESPACE from CloudShell with ops/deploy.sh (image tag ${GITHUB_SHA})"
       - if: env.AWS_ENABLED == 'true'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
